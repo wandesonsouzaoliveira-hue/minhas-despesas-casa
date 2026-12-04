@@ -27,7 +27,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 <main>
 <section class="card"><h2>Bancos</h2><button id="showBanks">＋ ADICIONAR TODOS OS BANCOS</button>
 <div class="banks" id="banks"></div><div class="actions"><button id="addBank" class="secondary">＋ ADICIONAR OUTRO BANCO</button></div>
-<div class="grand-total"><b>VALOR TOTAL DAS DESPESAS</b><strong id="grandTotal">R$ 0,00</strong></div><p class="muted">Cadastre outros bancos e selecione um para lançar uma despesa.</p></section>
+<div class="grand-total"><b>VALOR TOTAL DAS DESPESAS</b><strong id="grandTotal">R$ 0,00</strong></div><div class="actions"><button id="monthlyPayable">VALOR TOTAL A PAGAR — MÊS ATUAL</button></div><div id="monthlyPayableBox" class="grand-total" style="display:none"><b>VALORES COM VENCIMENTO NESTE MÊS (À VISTA + PARCELAS)</b><div id="monthlyPayableDetails" class="muted" style="margin:10px 0"></div><strong id="monthlyPayableTotal">R$ 0,00</strong></div><p class="muted">Cadastre outros bancos e selecione um para lançar uma despesa.</p></section>
 <section class="card"><h2>Controle de capital</h2>
 <div class="summary">
 <div class="tile"><b>ENTRADA DE CAPITAL</b><strong id="capitalIn">R$ 0,00</strong></div>
@@ -79,8 +79,21 @@ function updateBankOptions(){
  $('filter').innerHTML='<option value="">Todos os bancos</option>'+banks.map(b=>'<option>'+esc(b)+'</option>').join('');
  document.querySelectorAll('[data-bank]').forEach(b=>b.onclick=()=>{$('bank').value=b.dataset.bank;$('description').focus();$('banks').style.display='none'});
 }
+function renderMonthlyPayable(){
+ const now=new Date(),month=String(now.getMonth()+1).padStart(2,'0'),year=String(now.getFullYear());
+ const due=expenses.filter(x=>{
+  if(!x.date||!x.date.startsWith(year+'-'+month))return false;
+  if(x.kind==='installment')return Number(x.paidCount||0)<Number(x.installmentCount||0);
+  return x.status!=='PAGO';
+ });
+ const amount=x=>x.kind==='installment'?Number(x.installmentValue||0):Number(x.totalAmount??x.amount??0);
+ const total=due.reduce((s,x)=>s+amount(x),0);
+ $('monthlyPayableDetails').innerHTML=due.length?'<table><thead><tr><th>Despesa</th><th>Banco</th><th>Vencimento</th><th>Valor deste mês</th></tr></thead><tbody>'+due.map(x=>'<tr><td>'+esc(x.description)+(x.kind==='installment'?' ('+(Number(x.paidCount||0)+1)+'ª parcela)':' (à vista)')+'</td><td>'+esc(x.bank)+'</td><td>'+new Date(x.date+'T12:00:00').toLocaleDateString('pt-BR')+'</td><td>'+money(amount(x))+'</td></tr>').join('')+'</tbody></table>':'Nenhuma despesa à vista ou parcela pendente com vencimento neste mês.';
+ $('monthlyPayableTotal').textContent=money(total);
+}
 function render(){
  renderCapital();
+ renderMonthlyPayable();
  const grandTotal=expenses.reduce((sum,x)=>sum+Number(x.totalAmount??x.amount??0),0);$('grandTotal').textContent=money(grandTotal);
  const used=[...new Set([...banks,...expenses.map(x=>x.bank)])];
  $('summary').innerHTML=used.map(b=>{let list=expenses.filter(x=>x.bank===b),total=list.reduce((s,x)=>s+Number(x.totalAmount??x.amount),0),paid=list.reduce((s,x)=>s+(x.kind==='installment'?Number(x.installmentValue||0)*Number(x.paidCount||0):(x.status==='PAGO'?Number(x.amount):0)),0);return '<div class="tile"><b>'+esc(b)+'</b><strong>'+money(total)+'</strong><div class="muted">Pago: '+money(paid)+'</div><div class="muted">Pendente: '+money(Math.max(0,total-paid))+'</div></div>'}).join('');
@@ -88,6 +101,7 @@ function render(){
  $('rows').innerHTML=list.length?list.map(x=>{let inst=x.kind==='installment',cnt=Number(x.installmentCount||0),paid=Number(x.paidCount||0),st=inst?(paid>=cnt?'PAGO':'PENDENTE'):x.status;return '<tr><td>'+esc(x.description)+'</td><td>'+esc(x.bank)+'</td><td>'+money(x.totalAmount??x.amount)+'</td><td>'+(inst?(paid+'/'+cnt+' pagas<br><span class="muted">'+money(x.installmentValue)+' cada; faltam '+(cnt-paid)+'</span>'):'—')+'</td><td>'+(x.date?new Date(x.date+'T12:00:00').toLocaleDateString('pt-BR'):'—')+'</td><td><span class="tag">'+st+'</span></td><td>'+(inst?'<button class="secondary" onclick="payInstallment(\''+x.id+'\')">Pagar 1 parcela</button>':'<button class="secondary" onclick="toggleStatus(\''+x.id+'\')">'+(st==='PAGO'?'Reabrir':'Marcar pago')+'</button>')+' <button class="secondary" onclick="removeExpense(\''+x.id+'\')">Excluir</button></td></tr>'}).join(''):'<tr><td colspan="7">Nenhuma despesa cadastrada.</td></tr>';
 }
 $('showBanks').onclick=()=>{$('banks').style.display=$('banks').style.display==='grid'?'none':'grid'};
+$('monthlyPayable').onclick=()=>{renderMonthlyPayable();$('monthlyPayableBox').style.display=$('monthlyPayableBox').style.display==='none'?'block':'none'};
 $('addBank').onclick=()=>{let name=prompt('Digite o nome do novo banco:');if(name&&name.trim()){name=name.trim().toUpperCase();if(!banks.includes(name)){banks.push(name);localStorage.setItem('bancosDespesasCasa',JSON.stringify(banks));updateBankOptions();render()}$('bank').value=name}};
 $('totalAmount').oninput=calcInstallment;$('installmentCount').oninput=calcInstallment;
 $('kind').onchange=()=>{let on=$('kind').value==='installment';$('installmentValueWrap').style.display=on?'block':'none';$('countWrap').style.display=on?'block':'none';$('paidWrap').style.display=on?'block':'none';$('installmentHint').style.display=on?'block':'none';$('totalWrap').querySelector('label').textContent=on?'Valor total da compra (R$)':'Valor (R$)';$('installmentValue').required=on;$('installmentCount').required=on;calcInstallment()};
