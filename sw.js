@@ -1,4 +1,4 @@
-const CACHE='despesas-casa-v7';
+const CACHE='despesas-casa-v8';
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
     const cache=await caches.open(CACHE);
